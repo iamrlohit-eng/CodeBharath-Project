@@ -29,14 +29,24 @@ export async function POST(request: NextRequest) {
     }
 
     ensureSeeded();
-    const user = getLayer1Db()
+    const db = getLayer1Db();
+    const user = (db
       .prepare(
         `SELECT user_id, name
          FROM users
          WHERE LOWER(name) = LOWER(?) AND is_erased = 0
          LIMIT 1`
       )
-      .get(username) as { user_id: string; name: string } | undefined;
+      .get(username) ??
+      db
+        .prepare(
+          `SELECT user_id, name
+           FROM users
+           WHERE LOWER(name) LIKE LOWER(?) || ' %' AND is_erased = 0
+           ORDER BY name ASC
+           LIMIT 1`
+        )
+        .get(username)) as { user_id: string; name: string } | undefined;
 
     if (!user) {
       return NextResponse.json(
@@ -45,7 +55,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (password.toLowerCase() !== user.name.toLowerCase()) {
+    const fullName = user.name.toLowerCase();
+    const firstName = fullName.split(/\s+/)[0];
+    const suppliedPassword = password.toLowerCase();
+    if (suppliedPassword !== fullName && suppliedPassword !== firstName) {
       return NextResponse.json(
         { error: 'Username or password is incorrect.' },
         { status: 401 }

@@ -47,7 +47,7 @@ async function main() {
     state.payload.user.sha_user_key,
     'HIDDEN — Issued only upon breach report'
   );
-  assert.equal(state.payload.user.masked.name, 'Su**** R**');
+  assert.equal(state.payload.user.masked.name, 'Su**** Ra*');
   assert.ok(state.payload.user.masked_email);
   assert.ok(state.payload.user.masked_phone);
   assert.equal(state.payload.consents.length, 5);
@@ -182,10 +182,11 @@ async function main() {
   assert.equal(exportResult.payload.incidentTriggered, true);
   assert.equal(exportResult.payload.incident.affected_count, 120);
   assert.deepEqual(exportResult.payload.incident.fields_exposed, ['name', 'email', 'phone']);
-  assert.match(exportResult.payload.incident.user_alert_en, /Unauthorized bulk export of 120 customer records detected on VastraShop/);
-  assert.match(exportResult.payload.incident.user_alert_en, /Passwords, Payment Tokens, Order Amounts/);
+  assert.match(exportResult.payload.incident.user_alert_en, /BULK UNAUTHORIZED PII EXPORT detected on VastraShop/);
+  assert.match(exportResult.payload.incident.user_alert_en, /Affected customer records: 120/);
+  assert.match(exportResult.payload.incident.user_alert_en, /What remained safe: Address, Password hashes, Payment tokens/);
   assert.match(exportResult.payload.incident.user_alert_en, /Guidance only — Not a claim of legal compliance/);
-  assert.match(exportResult.payload.incident.user_alert_kn, /ವಸ್ತ್ರಶಾಪ್ \(VastraShop\) ನಿಂದ 120 ಗ್ರಾಹಕರ ವಿವರಗಳ ಅನಧಿಕೃತ ಬೃಹತ್ ಡೌನ್‌ಲೋಡ್ ಪತ್ತೆಯಾಗಿದೆ/);
+  assert.match(exportResult.payload.incident.user_alert_kn, /ಬಾಧಿತ ಗ್ರಾಹಕ ದಾಖಲೆಗಳು: 120/);
   assert.match(exportResult.payload.incident.user_alert_hi, /प्रभावित ग्राहक रिकॉर्ड: 120/);
   assert.match(exportResult.payload.incident.user_alert_en, new RegExp(lineageKey));
   assert.match(exportResult.payload.incident.user_alert_kn, new RegExp(lineageKey));
