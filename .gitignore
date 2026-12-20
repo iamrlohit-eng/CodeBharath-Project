@@ -1,8 +1,34 @@
+# Dependencies
 node_modules/
-build/
+
+# Build output
+.next/
 dist/
+build/
 coverage/
-.DS_Store
-*.log
-.env*
+out/
+
+# TypeScript
+*.tsbuildinfo
+
+# Environment files
+.env
+.env.*
 !.env.example
+
+# Runtime data and logs
+*.log
+logs/
+*.db
+*.db-shm
+*.db-wal
+
+# Package manager caches
+.npm/
+.pnpm-store/
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

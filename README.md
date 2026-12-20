@@ -1,147 +1,247 @@
-# ConsentOS
+# ConsentOS Privacy Governance Workspace
 
-**Drop-in Privacy Governance Engine — Give. Withdraw. Erase. Prove it.**
+ConsentOS is a privacy-governance demonstration built around an integrated shopping
+experience. It shows how consent decisions, audit trails, access monitoring, retention,
+and personal-data erasure can be enforced across persistent application data.
 
-ConsentOS is a full-stack privacy governance dashboard paired with an integrated seed e-commerce app (**SilkThread Store**, `/shop`). Every consent change, blocked request, two-layer erasure, retention notice, erasure certificate, audit chain check, and breach incident is persisted to real on-disk SQLite databases (`node:sqlite`) via Express API routes.
+The workspace contains three related parts:
 
-> **GUIDANCE ONLY** — This system does not certify legal compliance. Copies held by third parties, prior backups, screenshots, and already-sent messages cannot be recalled by this tool.
+- **`consent-os/`** — the primary Next.js implementation
+- **`frontend/`** — an independent React/Vite/Express implementation
+- **`seed_app/`** — the original Python seed application and synthetic data
 
----
+> **Guidance only:** ConsentOS is a technology demonstration, not a legal-compliance
+> certification or legal advice. Generated certificates, incident alerts, and regulator
+> drafts are explicitly labeled as guidance. Existing backups, copies held by third
+> parties, screenshots, and already-sent messages cannot be recalled by the application.
 
 ## Features
 
-### 1. Governance Dashboard (`/dashboard` & `/`)
-- **Persistent Compliance Banner:** Always-visible amber guidance-only notice explaining the limits of software erasure and automated reporting.
-- **Global Controls:**
-  - **Language Switcher (`English` | `ಕನ್ನಡ`):** Toggles bilingual labels across consent purposes, KPI states, alerts, and notices.
-  - **PII Privacy Mask Toggle (`Masked` | `Revealed`):** Defaults to masked display (`su**@gmail.com`, `98**10`). Erased subjects always show `[ERASED]` in both modes.
-  - **Instant Subject Lookup:** Search by `user_id` (default `user_402` — Sunita Rao) or 12-character `sha_user_key`.
-  - **Quick Actions:** Jump to the Seed Shopping App (`/shop`) or reset both SQLite databases back to the deterministic seed state (`Reset Seed Data`).
-- **Four Live KPI Cards:** Active Consents (`X / 5 Granted`), Blocked App Attempts (`403` rejections), Mapped Storage Layers (`2 Layers Active` / `Erased & Certified`), and Security Incidents (`0 Open` / `Flagged`).
+- User-level consent grant and withdrawal
+- SHA-256 hash-chained consent ledger
+- Consent enforcement for storefront operations
+- Two-layer SQLite storage:
+  - relational customer, order, consent, and audit records
+  - behavioral profile documents
+- Two-layer personal-data erasure
+- Retention-expiry simulation
+- Access logging and deterministic breach detection
+- English, Kannada, and Hindi incident templates
+- User-facing erasure certificates and incident report drafts
+- Live governance dashboard and shopping demo
+- Resettable, synthetic demo data
 
-### 2. Three-Tab Workspace
-- **Consent (`Tab 1`):**
-  - Five independent data-field + purpose toggles (`email` Order Updates, `email` Marketing & Promos, `phone` Delivery Coordination, `phone` Marketing Calls, `location` Product Recommendations) with bilingual labels.
-  - Live **Recent Blocked App Attempts** feed recording `403 BLOCKED` rejections enforced against `/shop`.
-  - **Tamper-Evident SHA-256 Hash Chain Ledger:** Append-only audit table with **Verify Chain**, **Simulate Tamper**, copyable hashes, and live integrity status banner.
-- **Erasure (`Tab 2`):**
-  - **Live Two-Layer Data Lineage Map** showing live records from:
-    - *Layer 1 — Relational SQL Database* (`users` PII overwritten with `[ERASED]`, `orders.user_id` anonymized to `ERASED_user_402` while financial totals like `₹2,499` remain intact).
-    - *Layer 2 — Profile Document Store* (`user_profiles` document fields `location_history`, `preferences`, `device_info`, and `marketing_tags` wiped to `WIPED / NULL`).
-  - **Erase Personal Data Now** (`ON_DEMAND`) and **Simulate +30 Days Retention Expiry** (`RETENTION_EXPIRY`, logging a simulated 7-day advance notice prior to automated erasure).
-  - Verifiable **Erasure Certificate** stamped `GUIDANCE ONLY` with certificate ID, layers cleared, fields erased, retained anonymized records summary, full SHA-256 proof hash, explicit limitations notice, and certificate history.
-- **Incidents (`Tab 3`):**
-  - Trigger **Simulate Bulk Export (120 Users)** to run the live detection rule (`> 50` records in 60 seconds).
-  - **Blast-Radius Scoping:** Total affected count (`120`) with searchable subject list highlighting `user_402`, exposed fields (`name`, `email`, `phone`), safe/unexposed fields (`password_hash`, `payment_token`, `order_amounts`), and containment action.
-  - **Dual Automated Outputs:** Bilingual **Plain-Language User Alert** (`English` / `ಕನ್ನಡ`) and a **Regulator Incident Report Draft** (formatted view + copyable raw JSON view), stamped `DRAFT — GUIDANCE ONLY`.
-  - **Live Access & Export Audit Log Table** showing every logged API read and export.
-
-### 3. Integrated Seed Shopping App (`/shop`)
-- Displays Sunita's (`user_402`) **Handwoven Silk Dress (Emerald)** order (`ORD-90421`, `₹2,499`).
-- Provides live enforcement test triggers wired to ConsentOS:
-  - **Send Promo Email** (`POST /api/app/send-promo`)
-  - **Send Order Update** (`POST /api/app/send-order-update`)
-  - **Fetch Recommendations** (`POST /api/app/recommend`)
-  - **Simulate Bulk Export (120)** (`POST /api/app/export-users`)
-
----
-
-## Architecture & Persistence
-
-The app runs on **React 19 + Vite + Tailwind CSS v4** with an **Express** backend (`server.ts`) mounting Vite middleware in development and serving static builds in production.
-
-Data persists to two on-disk SQLite databases created automatically under `./data/`:
-
-| Database File | Tables | Purpose |
-| :--- | :--- | :--- |
-| `data/shop_layer.db` | `users`, `orders`, `user_profiles` | Layer 1 relational SQL tables (120 seeded users) and Layer 2 JSON profile document store. |
-| `data/governance_ledger.db` | `consents`, `audit_chain`, `blocked_attempts`, `erasure_certificates`, `retention_notices`, `access_logs`, `incidents` | Consent state, SHA-256 hash chain, enforcement logs, certificates, notices, access logs, and breach incidents. |
-
----
-
-## Project Structure
+## Workspace Layout
 
 ```text
-├── server.ts                              # Express server, API routes, Vite middleware
-├── server/
-│   └── db.ts                              # Dual SQLite schema, seeding, SHA-256 chain helpers
-├── src/
-│   ├── App.tsx                            # History API routing (/dashboard, /shop)
-│   ├── index.css                          # Tailwind v4 theme fonts & scrollbar styles
-│   ├── lib/
-│   │   └── privacy.ts                     # PII masking, INR/date formatters, EN/KN copy
-│   ├── types/
-│   │   └── governance.ts                  # Shared TypeScript interfaces
-│   └── components/
-│       ├── dashboard/
-│       │   ├── DashboardPage.tsx          # Main dashboard container & API handlers
-│       │   ├── DashboardHeader.tsx        # Brand bar, guidance banner, mask/lang/lookup controls
-│       │   ├── KpiCards.tsx               # Live 4-card governance summary
-│       │   ├── ConsentTab.tsx             # Granular toggles, blocked feed, hash ledger
-│       │   ├── ErasureTab.tsx             # Two-layer lineage, erasure controls, certificate
-│       │   └── IncidentsTab.tsx           # Blast radius, EN/KN alert, draft report, access logs
-│       └── shop/
-│           └── SeedShopPage.tsx           # SilkThread Store demo app (/shop)
-├── index.html
-├── metadata.json
-├── package.json
-└── vite.config.ts
+ai-studio/code/
+├── package.json          # Workspace commands for both applications
+├── README.md
+├── consent-os/           # Next.js App Router application
+├── frontend/             # React 19 + Vite + Express application
+└── seed_app/             # Original Python seed app
 ```
 
----
+## Primary Application: ConsentOS
 
-## API Reference
+Run the Next.js application from the workspace root:
 
-### Governance Endpoints
-| Method & Path | Description |
-| :--- | :--- |
-| `GET /api/governance/state?query=...` | Returns full live state for a `user_id` or `sha_user_key` (defaults to `user_402`), plus KPIs, ledger, certificates, incidents, and access logs. |
-| `POST /api/governance/consent` | Updates a single `(userId, field, purposeKey)` consent to `GRANTED` or `WITHDRAWN` and appends a SHA-256 hash-linked entry to `audit_chain`. |
-| `GET /api/governance/verify-chain` | Recomputes every SHA-256 hash and `prev_hash` link across `audit_chain`. |
-| `POST /api/governance/tamper-chain` | Modifies an existing ledger entry directly in SQLite to demonstrate live tamper detection. |
-| `POST /api/governance/erasure` | Performs atomic two-layer erasure (`ON_DEMAND` or `RETENTION_EXPIRY`), anonymizes `orders.user_id`, withdraws consents, and issues an Erasure Certificate. |
-| `POST /api/governance/retention` | Logs a simulated 7-day advance notice (+30 days elapsed) and triggers automatic two-layer retention erasure. |
-| `POST /api/governance/reset` | Resets both SQLite databases back to the clean 120-user seed state with an intact hash chain. |
-
-### Seed Shopping App Endpoints
-| Method & Path | Description |
-| :--- | :--- |
-| `POST /api/app/send-promo` | Checks `email : marketing_promos` consent. Rejects with `403 BLOCKED` and logs to `blocked_attempts` when withdrawn or erased. |
-| `POST /api/app/send-order-update` | Checks `email : order_updates` consent before sending. |
-| `POST /api/app/recommend` | Checks `location : product_recommendations` consent before reading profile location history. |
-| `POST /api/app/export-users` | Simulates a bulk export of 120 customer contact rows (`name`, `email`, `phone`), logs to `access_logs`, and auto-creates a scoped breach incident. |
-
----
-
-## Running Locally
-
-**Prerequisites:** Node.js `22.5+` (uses built-in `node:sqlite`).
-
-```bash
-# Install dependencies
+```powershell
 npm install
-
-# Start development server (Express + Vite on http://localhost:3000)
 npm run dev
-
-# Type-check
-npm run lint
-
-# Build frontend for production
-npm run build
-
-# Start production server (serves dist/ + API routes on port 3000)
-NODE_ENV=production npm start
 ```
 
----
+Open:
 
-## Quick Demo Walkthrough
+- `http://localhost:3000/` — redirects to the storefront
+- `http://localhost:3000/shop` — VastraShop demo storefront
+- `http://localhost:3000/dashboard` — governance dashboard
 
-1. Open `/dashboard` — inspect `user_402` (Sunita Rao) with PII masked by default. Toggle **Revealed** or switch to **ಕನ್ನಡ**.
-2. In the **Consent** tab, withdraw `email : Marketing & Promos` and watch a new SHA-256 entry append to the ledger.
-3. Click **Seed Shopping App (`/shop`)**, press **Send Promo Email**, and verify the `403 BLOCKED` rejection. Return to `/dashboard` to see the updated **Blocked App Attempts** count and feed.
-4. Click **Simulate Tamper**, then **Verify Chain** to see the exact broken entry ID flagged in red.
-5. Open the **Erasure** tab and run **Simulate +30 Days Retention Expiry** or **Erase Personal Data Now** — Layer 1 PII becomes `[ERASED]`, `orders` keep `₹2,499` under `ERASED_user_402`, Layer 2 turns `WIPED / NULL`, and the Erasure Certificate renders below.
-6. Open the **Incidents** tab and click **Simulate Bulk Export (120 Users)** to inspect the blast radius, bilingual plain-language alert, and draft regulator JSON report.
-7. Click **Reset Seed Data** in the header anytime to restore the initial demo state.
+You can also run commands from `consent-os/` directly:
+
+```powershell
+cd consent-os
+npm install
+npm run dev
+```
+
+### Root Commands
+
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Start `consent-os` in development mode |
+| `npm run build` | Build the Next.js application |
+| `npm run start` | Start the built Next.js application |
+| `npm run typecheck` | Run the Next.js TypeScript check |
+| `npm run test:demo` | Run the ConsentOS smoke test against a running server |
+| `npm run dev:frontend` | Start the independent Vite/Express application |
+| `npm run build:frontend` | Build the frontend application |
+| `npm run start:frontend` | Start the frontend server |
+| `npm run typecheck:frontend` | Type-check the frontend project |
+| `npm run install:app` | Install Next.js dependencies |
+| `npm run install:frontend` | Install frontend dependencies |
+
+### Build and Verification
+
+```powershell
+npm run typecheck
+npm run build
+npm run test:demo
+```
+
+For the smoke test, start the Next.js server first. The default target is
+`http://localhost:3000`; set `BASE_URL` when using another address:
+
+```powershell
+$env:BASE_URL = "http://localhost:3000"
+npm run test:demo
+```
+
+## ConsentOS Architecture
+
+The primary app is a Next.js 15 application using React 19, TypeScript, and
+`better-sqlite3`.
+
+### Data Storage
+
+The databases are persisted under `consent-os/data/`:
+
+| Database | Content |
+|---|---|
+| `layer1_sql.db` | Users, orders, consent ledger, blocked attempts, access logs, erasure certificates, and incidents |
+| `layer2_profile_store.db` | Location history, preferences, device information, and marketing tags |
+
+SQLite connections use WAL mode and cache a singleton connection for the application.
+The demo database is seeded automatically when no users exist.
+
+### Core Modules
+
+| Module | Responsibility |
+|---|---|
+| `src/lib/db/` | SQLite connections and demo data seeding |
+| `src/lib/crypto/hashChain.ts` | Hash-chained consent audit entries and chain verification |
+| `src/lib/crypto/privacyUtils.ts` | User keys and PII masking |
+| `src/lib/middleware/consentGate.ts` | Consent and erasure enforcement |
+| `src/lib/middleware/accessLogger.ts` | Access audit logging |
+| `src/lib/middleware/breachEngine.ts` | Deterministic incident detection |
+| `src/lib/middleware/erasureEngine.ts` | Coordinated two-layer erasure |
+| `src/lib/templates/alerts.ts` | English, Kannada, and Hindi incident text |
+| `src/lib/export/pdfGenerator.ts` | Client-side PDF generation |
+
+## Demo Data
+
+The primary demo subject is:
+
+- User ID: `user_402`
+- Name: Sunita Rao
+- 2 stored orders
+- Initial granted consents for order updates, marketing, delivery, and recommendations
+- A two-layer profile record
+
+The database also includes synthetic users `user_301` through `user_420`, with the
+`user_402` entry retained as the primary storefront subject.
+
+All data is synthetic and is safe to reset.
+
+## Storefront Actions
+
+The VastraShop page exercises consent enforcement through live API calls:
+
+- Send an order-update email
+- Send a promotional email
+- Dispatch a delivery call or SMS
+- Load location-based recommendations
+- Simulate a bulk export
+
+A withdrawn purpose or erased user is rejected with `403`. Allowed actions return a
+live result and an access or enforcement record.
+
+## Governance API
+
+### Protected App Routes
+
+| Method | Route | Purpose |
+|---|---|---|
+| `POST` | `/api/app/send-promo` | Marketing email |
+| `POST` | `/api/app/order-update` | Order-update email |
+| `POST` | `/api/app/delivery-call` | Delivery notification |
+| `POST` | `/api/app/recommendations` | Location recommendations |
+| `POST` | `/api/app/export-users` | Bulk-export and breach simulation |
+
+### Governance Routes
+
+| Method | Route | Purpose |
+|---|---|---|
+| `GET` | `/api/governance/state` | User state and dashboard records |
+| `POST` | `/api/governance/consent` | Grant or withdraw consent |
+| `GET` | `/api/governance/verify-chain` | Verify the consent hash chain |
+| `POST` | `/api/governance/erasure` | Perform on-demand erasure |
+| `POST` | `/api/governance/retention` | Simulate retention expiry |
+| `GET` | `/api/governance/incidents` | List incidents and access logs |
+| `POST` | `/api/governance/reset` | Restore the seeded databases |
+
+## Incident Detection
+
+The breach engine evaluates access events using deterministic rules:
+
+1. More than 50 distinct affected users triggers the volume rule.
+2. More than 50 records accessed within 60 seconds triggers the volume rule.
+3. An actor other than `SYSTEM_ADMIN` accessing PII triggers the role rule.
+
+Detected incidents store affected users and fields, containment information,
+multilingual user alerts, and a guidance-only regulator draft.
+
+## Erasure Behavior
+
+On-demand or retention-driven erasure:
+
+1. Replaces relational PII fields with `[ERASED]`.
+2. Marks the user as erased.
+3. Anonymizes order ownership while retaining order and financial records.
+4. Appends withdrawal entries to the consent ledger.
+5. Removes the user's profile document from the second database.
+6. Creates an erasure certificate with a SHA-256 proof and limitation notice.
+
+Erasure is demonstrated locally and does not propagate to external systems.
+
+## Independent Vite/Express Frontend
+
+The `frontend/` project is a separate React 19 application with Vite and Express.
+It has its own SQLite databases under `frontend/data/` and does not call the Next.js
+API routes.
+
+Start it from the workspace root:
+
+```powershell
+npm run install:frontend
+npm run dev:frontend
+```
+
+The frontend defaults to port `3000`. To run both applications at the same time, choose
+a different frontend port:
+
+```powershell
+$env:PORT = "3001"
+npm run dev:frontend
+```
+
+For more details, see [frontend/README.md](frontend/README.md).
+
+## Python Seed App
+
+`seed_app/` contains the original standalone Python storefront:
+
+```powershell
+cd seed_app
+python app.py
+```
+
+It is available at `http://localhost:8000` by default and requires Python 3 with no
+third-party packages.
+
+The seed database can be rebuilt with:
+
+```powershell
+cd seed_app
+python seed.py
+```
