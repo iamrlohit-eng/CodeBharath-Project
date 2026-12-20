@@ -24,5 +24,12 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["dist"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "server.ts",
+    "vite.config.ts",
+    "../vite.config.ts"
+  ],
+  "exclude": ["dist", "node_modules"]
 }

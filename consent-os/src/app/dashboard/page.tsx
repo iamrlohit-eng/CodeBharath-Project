@@ -178,6 +178,14 @@ async function readJson<T>(response: Response): Promise<T> {
   return data;
 }
 
+function isDeveloperSession(
+  value: unknown
+): value is { role: 'developer'; username: 'lohith' } {
+  if (typeof value !== 'object' || value === null) return false;
+  const session = value as Record<string, unknown>;
+  return session.role === 'developer' && session.username === 'lohith';
+}
+
 export default function DashboardPage() {
   const [state, setState] = useState<DashboardState | null>(null);
   const [accounts, setAccounts] = useState<DirectoryAccount[]>([]);
@@ -229,6 +237,19 @@ export default function DashboardPage() {
     let active = true;
     void (async () => {
       try {
+        const storedValue = localStorage.getItem('consentos-session');
+        let storedSession: unknown;
+        try {
+          storedSession = storedValue ? JSON.parse(storedValue) : null;
+        } catch {
+          storedSession = null;
+        }
+        if (!isDeveloperSession(storedSession)) {
+          localStorage.removeItem('consentos-session');
+          window.location.replace('/login');
+          return;
+        }
+
         const response = await fetch('/api/auth/session', { cache: 'no-store' });
         if (response.status === 401) {
           window.location.replace('/login');
@@ -237,7 +258,11 @@ export default function DashboardPage() {
         const data = await readJson<{
           session: { role: string; username?: string };
         }>(response);
-        if (data.session.role !== 'developer') {
+        if (
+          data.session.role !== storedSession.role ||
+          data.session.username !== storedSession.username
+        ) {
+          localStorage.removeItem('consentos-session');
           window.location.replace('/login');
           return;
         }
@@ -487,7 +512,7 @@ export default function DashboardPage() {
       <section className="governance-directory">
         <div className="panel-heading">
           <div>
-            <h2>Requested Accounts &amp; Customer Directory</h2>
+            <h2>Requested Accounts &amp; Customers</h2>
             <p>Live privacy requests and masked customer records from Layer 1 SQLite.</p>
           </div>
           <div className="governance-actions">

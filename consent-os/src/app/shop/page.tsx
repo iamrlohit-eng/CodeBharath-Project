@@ -6,7 +6,7 @@ import ActionResultViewer from '@/components/ActionResultViewer';
 import { DPDP_NOTICE_1, DPDP_GUIDANCE_LABEL } from '@/lib/templates/dpdpNotices';
 
 type AuthSession =
-  | { role: 'customer'; userId: string; displayName: string }
+  | { role: 'customer'; userId: string; name: string }
   | { role: 'developer'; username: 'lohith' };
 
 interface GovernanceStateResponse {
@@ -87,6 +87,17 @@ interface ActionConfig {
 
 function isApiPayload(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isAuthSession(value: unknown): value is AuthSession {
+  if (typeof value !== 'object' || value === null) return false;
+  const session = value as Record<string, unknown>;
+  if (session.role === 'developer') return session.username === 'lohith';
+  return (
+    session.role === 'customer' &&
+    typeof session.userId === 'string' &&
+    typeof session.name === 'string'
+  );
 }
 
 const APP_ACTIONS: ActionConfig[] = [
@@ -180,6 +191,18 @@ export default function ShopPage() {
     let active = true;
     void (async () => {
       try {
+        const storedValue = localStorage.getItem('consentos-session');
+        let storedSession: unknown;
+        try {
+          storedSession = storedValue ? JSON.parse(storedValue) : null;
+        } catch {
+          storedSession = null;
+        }
+        if (!isAuthSession(storedSession)) {
+          window.location.replace('/login');
+          return;
+        }
+
         const response = await fetch('/api/auth/session', { cache: 'no-store' });
         if (response.status === 401) {
           window.location.replace('/login');
@@ -189,6 +212,20 @@ export default function ShopPage() {
           throw new Error(`Session check failed (${response.status}).`);
         }
         const data = (await response.json()) as { session: AuthSession };
+        if (
+          !isAuthSession(data.session) ||
+          data.session.role !== storedSession.role ||
+          (data.session.role === 'customer' &&
+            storedSession.role === 'customer' &&
+            data.session.userId !== storedSession.userId) ||
+          (data.session.role === 'developer' &&
+            storedSession.role === 'developer' &&
+            data.session.username !== storedSession.username)
+        ) {
+          localStorage.removeItem('consentos-session');
+          window.location.replace('/login');
+          return;
+        }
         if (!active) return;
         setSession(data.session);
         localStorage.setItem('consentos-session', JSON.stringify(data.session));

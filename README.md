@@ -60,9 +60,9 @@ Open:
 
 ### Demo Login
 
-- **Customer:** choose Customer Login; use a seeded first name such as `Sunita` as
-  the username and the full seeded name `Sunita Rao` as the password. Both match
-  case-insensitively. Customers can view and change only their own consent choices,
+- **Customer:** enter the exact seeded name as both username and password. For
+  example, `Sunita` / `Sunita` signs in to the `Sunita Rao` demo account. Matching
+  is case-insensitive. Customers can view and change only their own consent choices,
   request erasure, and use their own storefront.
 - **Developer:** username `lohith`, password `lohith`. This opens the governance
   dashboard and developer-only controls.

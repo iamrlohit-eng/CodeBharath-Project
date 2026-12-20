@@ -12,10 +12,8 @@ export async function POST(request: NextRequest) {
       username?: unknown;
       password?: unknown;
     };
-    const username =
-      typeof body.username === 'string' ? body.username.trim() : '';
-    const password =
-      typeof body.password === 'string' ? body.password.trim() : '';
+    const username = typeof body.username === 'string' ? body.username.trim() : '';
+    const password = typeof body.password === 'string' ? body.password.trim() : '';
 
     if (
       username.toLowerCase() === 'lohith' &&
@@ -30,36 +28,26 @@ export async function POST(request: NextRequest) {
       return response;
     }
 
-    if (!username || !password) {
-      return NextResponse.json(
-        { error: 'Enter a seeded customer name and its exact full name.' },
-        { status: 400 }
-      );
-    }
-
     ensureSeeded();
-    const users = getLayer1Db()
+    const user = getLayer1Db()
       .prepare(
         `SELECT user_id, name
          FROM users
-         WHERE is_erased = 0
-         ORDER BY user_id ASC`
+         WHERE LOWER(name) = LOWER(?) AND is_erased = 0
+         LIMIT 1`
       )
-      .all() as Array<{ user_id: string; name: string }>;
-    const normalizedUsername = username.toLocaleLowerCase();
-    const normalizedPassword = password.toLocaleLowerCase();
-    const user = users.find((candidate) => {
-      const fullName = candidate.name.toLocaleLowerCase();
-      const firstName = fullName.split(/\s+/)[0];
-      return (
-        fullName === normalizedPassword &&
-        (fullName === normalizedUsername || firstName === normalizedUsername)
-      );
-    });
+      .get(username) as { user_id: string; name: string } | undefined;
 
     if (!user) {
       return NextResponse.json(
-        { error: 'Customer credentials do not match an active seeded account.' },
+        { error: 'Account not found or personal data has been erased.' },
+        { status: 401 }
+      );
+    }
+
+    if (password.toLowerCase() !== user.name.toLowerCase()) {
+      return NextResponse.json(
+        { error: 'Username or password is incorrect.' },
         { status: 401 }
       );
     }
@@ -67,7 +55,7 @@ export async function POST(request: NextRequest) {
     const session: ConsentOsSession = {
       role: 'customer',
       userId: user.user_id,
-      displayName: user.name,
+      name: user.name,
     };
     const response = NextResponse.json({ success: true, session });
     setSessionCookie(response, session);

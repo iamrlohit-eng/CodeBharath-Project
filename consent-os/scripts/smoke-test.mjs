@@ -75,11 +75,12 @@ async function main() {
 
   const customerLogin = await request('/api/auth/login', {
     method: 'POST',
-    body: { username: 'Sunita', password: 'Sunita Rao' },
+    body: { username: 'Sunita', password: 'Sunita' },
   });
   assert.equal(customerLogin.response.status, 200);
   assert.equal(customerLogin.payload.session.role, 'customer');
   assert.equal(customerLogin.payload.session.userId, 'user_402');
+  assert.equal(customerLogin.payload.session.name, 'Sunita Rao');
   const customerState = await request('/api/governance/state?query=user_402&view=shop');
   assert.equal(customerState.response.status, 200);
   const customerWithdrawal = await request('/api/governance/consent', {

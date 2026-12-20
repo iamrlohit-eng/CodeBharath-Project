@@ -7,7 +7,7 @@ export const SESSION_COOKIE_NAME = 'consentos_session';
 export interface CustomerSession {
   role: 'customer';
   userId: string;
-  displayName: string;
+  name: string;
 }
 
 export interface DeveloperSession {
@@ -46,7 +46,7 @@ function isSession(value: unknown): value is ConsentOsSession {
   return (
     session.role === 'customer' &&
     typeof session.userId === 'string' &&
-    typeof session.displayName === 'string'
+    typeof session.name === 'string'
   );
 }
 

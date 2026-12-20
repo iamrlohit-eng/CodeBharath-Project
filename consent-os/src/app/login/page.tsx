@@ -4,9 +4,8 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 
-type LoginMode = 'customer' | 'developer';
 type LoginSession =
-  | { role: 'customer'; userId: string; displayName: string }
+  | { role: 'customer'; userId: string; name: string }
   | { role: 'developer'; username: 'lohith' };
 
 interface LoginResponse {
@@ -17,7 +16,6 @@ interface LoginResponse {
 
 export default function LoginPage() {
   const router = useRouter();
-  const [mode, setMode] = useState<LoginMode>('customer');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -28,9 +26,7 @@ export default function LoginPage() {
     void fetch('/api/auth/session', { cache: 'no-store' })
       .then(async (response) => {
         if (!response.ok) return null;
-        const data = (await response.json()) as {
-          session: LoginSession;
-        };
+        const data = (await response.json()) as { session: LoginSession };
         return data.session;
       })
       .then((session) => {
@@ -45,13 +41,6 @@ export default function LoginPage() {
       active = false;
     };
   }, [router]);
-
-  function chooseMode(nextMode: LoginMode) {
-    setMode(nextMode);
-    setUsername('');
-    setPassword('');
-    setError(null);
-  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -77,46 +66,15 @@ export default function LoginPage() {
     }
   }
 
-  function fillDemo(role: LoginMode) {
-    chooseMode(role);
-    if (role === 'customer') {
-      setUsername('Sunita');
-      setPassword('Sunita Rao');
-    } else {
-      setUsername('lohith');
-      setPassword('lohith');
-    }
-  }
-
   return (
     <main className="login-shell">
       <section className="login-card">
-        <p className="governance-eyebrow">VASTRASHOP · CONSENTOS</p>
-        <h1>Welcome back</h1>
-        <p className="login-intro">
-          Sign in to manage your shopping choices or open the privacy governance workspace.
+        <p className="governance-eyebrow">CONSENTOS</p>
+        <h1>ConsentOS</h1>
+        <p className="login-intro">Privacy Governance Engine</p>
+        <p className="login-guidance">
+          <span className="pill pill-amber">GUIDANCE ONLY — Synthetic Demo</span>
         </p>
-
-        <div className="login-modes" role="tablist" aria-label="Choose sign-in role">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'customer'}
-            className={mode === 'customer' ? 'active' : ''}
-            onClick={() => chooseMode('customer')}
-          >
-            Customer Login
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'developer'}
-            className={mode === 'developer' ? 'active' : ''}
-            onClick={() => chooseMode('developer')}
-          >
-            Developer Login
-          </button>
-        </div>
 
         <form className="login-form" onSubmit={(event) => void submit(event)}>
           <label htmlFor="login-username">Username</label>
@@ -126,38 +84,53 @@ export default function LoginPage() {
             required
             value={username}
             onChange={(event) => setUsername(event.target.value)}
-            placeholder={mode === 'customer' ? 'e.g. Sunita' : 'lohith'}
+            placeholder="Enter your name (e.g., Sunita) or Developer ID"
           />
           <label htmlFor="login-password">Password</label>
           <input
             id="login-password"
             type="password"
-            autoComplete={mode === 'developer' ? 'current-password' : 'off'}
+            autoComplete="current-password"
             required
             value={password}
             onChange={(event) => setPassword(event.target.value)}
-            placeholder={mode === 'customer' ? 'Enter your exact full name' : 'lohith'}
+            placeholder="Same as your name"
           />
-          {error && <p className="governance-message error" role="alert">{error}</p>}
+          {error && (
+            <p className="governance-message error" role="alert">
+              {error}
+            </p>
+          )}
           <button className="login-submit" type="submit" disabled={busy}>
-            {busy ? 'Signing in…' : `Continue as ${mode === 'customer' ? 'Customer' : 'Developer'}`}
+            {busy ? 'Signing in…' : 'Sign In'}
           </button>
         </form>
 
         <div className="login-demo">
-          <strong>Quick demo autofill</strong>
+          <strong>Quick demo fill</strong>
           <div>
-            <button type="button" onClick={() => fillDemo('customer')}>
-              Fill Sunita
+            <button
+              type="button"
+              onClick={() => {
+                setUsername('Sunita');
+                setPassword('Sunita');
+                setError(null);
+              }}
+            >
+              Fill Customer (Sunita)
             </button>
-            <button type="button" onClick={() => fillDemo('developer')}>
-              Fill Developer
+            <button
+              type="button"
+              onClick={() => {
+                setUsername('lohith');
+                setPassword('lohith');
+                setError(null);
+              }}
+            >
+              Fill Developer (lohith)
             </button>
           </div>
         </div>
-        <p className="login-guidance">
-          Demo accounts use synthetic data. Guidance only — not a claim of legal compliance.
-        </p>
       </section>
     </main>
   );

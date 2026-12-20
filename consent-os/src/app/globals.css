@@ -887,8 +887,8 @@ a {
   place-items: center;
   padding: 2rem 1rem;
   background:
-    radial-gradient(ellipse at 18% 0%, #efe3cd 0, transparent 38%),
-    var(--bg);
+    radial-gradient(ellipse at 18% 0%, #efe8dc 0, transparent 38%),
+    #faf8f5;
 }
 
 .login-card {
@@ -896,7 +896,7 @@ a {
   padding: clamp(1.5rem, 5vw, 2.5rem);
   border: 1px solid var(--border);
   border-radius: 18px;
-  background: #fffdf9;
+  background: #fff;
   box-shadow: 0 16px 48px rgba(48, 36, 24, 0.1);
 }
 
@@ -969,11 +969,15 @@ a {
   padding: 0.8rem 1rem;
   border: 0;
   border-radius: 9px;
-  background: var(--brand);
+  background: #1c1917;
   color: #fff;
   font: inherit;
   font-weight: 750;
   cursor: pointer;
+}
+
+.login-submit:hover:not(:disabled) {
+  background: #292524;
 }
 
 .login-submit:disabled {
