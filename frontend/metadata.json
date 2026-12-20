@@ -1,0 +1,6 @@
+{
+  "name": "ConsentOS",
+  "description": "Drop-in Privacy Governance Engine — Give. Withdraw. Erase. Prove it.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
