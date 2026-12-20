@@ -1,9 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { authorizeDeveloper } from '@/lib/auth/session';
+import { getLayer1Db } from '@/lib/db/layer1';
 import { ensureSeeded } from '@/lib/db/seed';
 import { executeTwoLayerErasure } from '@/lib/middleware/erasureEngine';
 import type { ErasureTriggerType } from '@/lib/types';
 
 export async function POST(request: NextRequest) {
+  const authorization = authorizeDeveloper(request);
+  if (!authorization.authorized) {
+    return NextResponse.json(
+      { error: authorization.error },
+      { status: authorization.status }
+    );
+  }
+
   try {
     ensureSeeded();
 
@@ -39,6 +49,15 @@ export async function POST(request: NextRequest) {
     }
 
     const cert = result.certificate;
+    if (cert) {
+      getLayer1Db()
+        .prepare(
+          `UPDATE privacy_requests
+           SET status = 'PROCESSED', processed_at = ?
+           WHERE user_id = ? AND request_type = 'DATA_ERASURE' AND status = 'REQUESTED'`
+        )
+        .run(new Date().toISOString(), cert.user_id);
+    }
 
     return NextResponse.json(
       {
@@ -51,6 +70,7 @@ export async function POST(request: NextRequest) {
         certificate: cert
           ? {
               ...cert,
+              sha_user_key: 'HIDDEN — Issued only upon breach report',
               label: 'Guidance only',
               layers_cleared: JSON.parse(cert.layers_cleared),
               fields_erased: JSON.parse(cert.fields_erased),

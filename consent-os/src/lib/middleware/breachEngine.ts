@@ -81,7 +81,14 @@ export function logAndAnalyzeAccess(
     (col) => !fieldsExposed.includes(col)
   );
   const containmentAction =
-    'Export flagged by ConsentOS Breach Engine; access telemetry recorded, actor session flagged for revocation, and Guidance-only user/regulator drafts generated.';
+    `Export actor ${input.actor} was blocked and the download tool locked for this actor; access telemetry recorded and Guidance-only user/regulator drafts generated.`;
+  const lineageKey = input.userIds.includes('user_402')
+    ? (
+        db
+          .prepare('SELECT sha_user_key FROM users WHERE user_id = ?')
+          .get('user_402') as { sha_user_key: string } | undefined
+      )?.sha_user_key
+    : undefined;
 
   const alerts = generateIncidentAlerts(
     {
@@ -94,6 +101,7 @@ export function logAndAnalyzeAccess(
       affectedUsers: input.userIds,
       fieldsExposed,
       fieldsNotExposed,
+      ...(lineageKey ? { lineageKey } : {}),
     },
     rulesTriggered.join(' + '),
     containmentAction
@@ -126,6 +134,13 @@ export function logAndAnalyzeAccess(
     regulatorDraftJson,
     status
   );
+  db.prepare(
+    `INSERT INTO locked_export_actors (actor, incident_id, locked_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(actor) DO UPDATE SET
+       incident_id = excluded.incident_id,
+       locked_at = excluded.locked_at`
+  ).run(input.actor, incidentId, detectedAt);
 
   const incident: IncidentRecord = {
     incident_id: incidentId,

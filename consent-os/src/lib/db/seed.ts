@@ -107,6 +107,8 @@ export function resetAndSeedDatabase(): SeedSummary {
       DELETE FROM access_logs;
       DELETE FROM erasure_certificates;
       DELETE FROM incidents;
+      DELETE FROM privacy_requests;
+      DELETE FROM locked_export_actors;
       DELETE FROM sqlite_sequence WHERE name IN ('consent_ledger', 'blocked_attempts');
     `);
 

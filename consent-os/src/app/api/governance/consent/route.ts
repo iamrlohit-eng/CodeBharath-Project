@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { authorizeUser } from '@/lib/auth/session';
 import { getLayer1Db } from '@/lib/db/layer1';
 import { ensureSeeded } from '@/lib/db/seed';
 import { appendConsentEntry, verifyConsentChain } from '@/lib/crypto/hashChain';
@@ -44,6 +46,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const authorization = authorizeUser(request, userId);
+    if (!authorization.authorized) {
+      return NextResponse.json(
+        { error: authorization.error },
+        { status: authorization.status }
+      );
+    }
+
     const db = getLayer1Db();
     const user = db
       .prepare('SELECT user_id, is_erased FROM users WHERE user_id = ?')
@@ -71,6 +81,19 @@ export async function POST(request: NextRequest) {
       purpose,
       action as ConsentAction
     );
+    if (action === 'WITHDRAWN') {
+      db.prepare(
+        `INSERT INTO privacy_requests (
+          request_id, user_id, request_type, field, purpose, status, created_at
+        ) VALUES (?, ?, 'CONSENT_WITHDRAWAL', ?, ?, 'PROCESSED', ?)`
+      ).run(
+        `PR-${randomUUID().slice(0, 8).toUpperCase()}`,
+        userId,
+        field,
+        purpose,
+        new Date().toISOString()
+      );
+    }
 
     const currentConsents = db
       .prepare(

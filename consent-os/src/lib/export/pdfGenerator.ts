@@ -1,6 +1,10 @@
 'use client';
 
 import { jsPDF } from 'jspdf';
+import {
+  buildDpdpNotice3,
+  DPDP_NOTICE_2,
+} from '@/lib/templates/dpdpNotices';
 
 export interface ErasureCertificatePdfRecord {
   cert_id: string;
@@ -20,6 +24,7 @@ export interface IncidentPdfRecord {
   detected_at: string;
   incident_type: string;
   affected_count: number;
+  sha_user_key?: string;
   affected_users: string[];
   fields_exposed: string[];
   fields_not_exposed: string[];
@@ -143,7 +148,12 @@ export function downloadErasureCertificatePdf(
   let y = 31;
   y = addField(writeText, 'Certificate ID', certificate.cert_id, y);
   y = addField(writeText, 'User ID', certificate.user_id, y);
-  y = addField(writeText, 'SHA user key', certificate.sha_user_key, y);
+  y = addField(
+    writeText,
+    'SHA user key',
+    'HIDDEN — Issued only upon breach report',
+    y
+  );
   y = addField(writeText, 'Trigger type', certificate.trigger_type, y);
   y = addField(writeText, 'Created at', certificate.created_at, y);
   y = addField(writeText, 'Layers cleared', certificate.layers_cleared, y);
@@ -155,7 +165,16 @@ export function downloadErasureCertificatePdf(
     y
   );
   y = addField(writeText, 'SHA-256 proof hash', certificate.hash_proof, y);
-  addField(writeText, 'Limitation note', certificate.limitation_note, y);
+  y = addField(writeText, 'Limitation note', certificate.limitation_note, y);
+  y = writeText(DPDP_NOTICE_2.title, y, { bold: true });
+  y = addField(writeText, '7-day advance warning', DPDP_NOTICE_2.warning, y);
+  y = addField(
+    writeText,
+    'Proof of deletion',
+    `${DPDP_NOTICE_2.proof.replace('user_402', certificate.user_id)} Certificate ID: ${certificate.cert_id}. Layer 1: ${certificate.fields_erased.join(', ')}. Layer 2: profile document removed. SHA-256 proof: ${certificate.hash_proof}.`,
+    y
+  );
+  addField(writeText, 'DPDP guidance limitation', DPDP_NOTICE_2.limitation, y);
 
   addFooters(doc, CERTIFICATE_FOOTER);
   download(doc, `consentos-erasure-${certificate.cert_id}.pdf`);
@@ -168,6 +187,14 @@ export function downloadIncidentPdf(incident: IncidentPdfRecord): void {
   y = addField(writeText, 'Detected at', incident.detected_at, y);
   y = addField(writeText, 'Incident type', incident.incident_type, y);
   y = addField(writeText, 'Affected record count', incident.affected_count, y);
+  if (incident.sha_user_key) {
+    y = addField(
+      writeText,
+      'Your Breach Verification & Lineage Key (Use this key in ConsentOS Lineage Search to inspect or erase your records)',
+      incident.sha_user_key,
+      y
+    );
+  }
 
   y = writeText(`Affected user IDs (${incident.affected_users.length})`, y, {
     bold: true,
@@ -184,6 +211,12 @@ export function downloadIncidentPdf(incident: IncidentPdfRecord): void {
   y = addField(writeText, 'Fields not exposed', incident.fields_not_exposed, y);
   y = addField(writeText, 'Containment action', incident.containment_action, y);
   y = addField(writeText, 'User alert — English', incident.user_alert_en, y);
+  y = addField(
+    writeText,
+    'DPDP Personal Data Breach Alert',
+    buildDpdpNotice3(incident.sha_user_key),
+    y
+  );
   const reportDraft = Object.fromEntries(
     Object.entries(incident.regulator_draft).filter(
       ([key]) => key !== 'userAlerts'

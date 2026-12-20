@@ -40,6 +40,12 @@ function formatValue(value: unknown): string {
   return JSON.stringify(value) ?? String(value);
 }
 
+function maskNameForDisplay(name: string): string {
+  return name.replace(/\S+/g, (part) =>
+    part.length > 2 ? `${part.slice(0, 2)}${'*'.repeat(part.length - 2)}` : part
+  );
+}
+
 function findTabularData(data: ActionData): TabularData | null {
   const arrays: Array<[string, unknown[]]> = [
     ...ARRAY_PROPERTY_PRIORITY.flatMap((property) => {
@@ -255,7 +261,13 @@ export default function ActionResultViewer({
                     <td>{index + 1}</td>
                     <td>{key}</td>
                     <td className={/id|time|timestamp|hash/i.test(key) ? 'monospace-cell' : ''}>
-                      {formatValue(value)}
+                      {formatValue(
+                        viewMode === 'sheet' &&
+                          (key === 'name' || key === 'recipientName') &&
+                          typeof value === 'string'
+                          ? maskNameForDisplay(value)
+                          : value
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -304,7 +316,16 @@ export default function ActionResultViewer({
                       <tr key={`${tabular.property}-${index}`}>
                         <th className="row-index" scope="row">{index + 1}</th>
                         {tabular.columns.map((column) => (
-                          <td key={column}>{formatValue(row[column])}</td>
+                          <td key={column}>
+                            {formatValue(
+                              actionSlug === 'export-users' &&
+                                viewMode === 'sheet' &&
+                                column === 'name' &&
+                                typeof row[column] === 'string'
+                                ? maskNameForDisplay(String(row[column]))
+                                : row[column]
+                            )}
+                          </td>
                         ))}
                       </tr>
                     ))}

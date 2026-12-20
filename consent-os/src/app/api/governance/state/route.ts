@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { authorizeUser } from '@/lib/auth/session';
 import { getLayer1Db } from '@/lib/db/layer1';
 import { getLayer2Db, getUserProfileDoc } from '@/lib/db/layer2';
 import { ensureSeeded } from '@/lib/db/seed';
-import { maskEmail, maskPhone } from '@/lib/crypto/privacyUtils';
+import { maskEmail, maskName, maskPhone } from '@/lib/crypto/privacyUtils';
 import { verifyConsentChain } from '@/lib/crypto/hashChain';
 import type {
   AccessLogRecord,
@@ -23,12 +24,20 @@ function safeJsonParse<T>(value: string | null, fallback: T): T {
   }
 }
 
+function hideBreachLineageKey(alert: string): string {
+  return alert.replace(
+    /Your Breach Verification & Lineage Key: [^\s]+ \(Use this key in ConsentOS Lineage Search to inspect or erase your records\)\./g,
+    'Your Breach Verification & Lineage Key: [Hidden for this subject].'
+  );
+}
+
 export async function GET(request: NextRequest) {
   try {
     ensureSeeded();
 
     const query =
       request.nextUrl.searchParams.get('query')?.trim() || 'user_402';
+    const isShopView = request.nextUrl.searchParams.get('view') === 'shop';
 
     const layer1 = getLayer1Db();
     const layer2 = getLayer2Db();
@@ -45,6 +54,14 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(
         { error: `No user found matching "${query}"` },
         { status: 404 }
+      );
+    }
+
+    const authorization = authorizeUser(request, user.user_id);
+    if (!authorization.authorized) {
+      return NextResponse.json(
+        { error: authorization.error },
+        { status: authorization.status }
       );
     }
 
@@ -96,7 +113,6 @@ export async function GET(request: NextRequest) {
       const current = consentByPurpose.get(`${field}:${purpose}`);
       return {
         user_id: user.user_id,
-        sha_user_key: user.sha_user_key,
         field,
         purpose,
         purpose_key: purpose,
@@ -107,20 +123,97 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    const consentLedger = layer1
-      .prepare('SELECT * FROM consent_ledger ORDER BY id DESC')
-      .all() as ConsentLedgerEntry[];
+    const consentLedger = (
+      isShopView
+        ? layer1
+            .prepare('SELECT * FROM consent_ledger WHERE user_id = ? ORDER BY id DESC')
+            .all(user.user_id)
+        : layer1.prepare('SELECT * FROM consent_ledger ORDER BY id DESC').all()
+    ) as ConsentLedgerEntry[];
 
-    const blockedAttempts = layer1
-      .prepare('SELECT * FROM blocked_attempts ORDER BY id DESC')
-      .all() as BlockedAttemptRecord[];
+    const blockedAttempts = (
+      isShopView
+        ? layer1
+            .prepare('SELECT * FROM blocked_attempts WHERE user_id = ? ORDER BY id DESC')
+            .all(user.user_id)
+        : layer1.prepare('SELECT * FROM blocked_attempts ORDER BY id DESC').all()
+    ) as BlockedAttemptRecord[];
 
-    const rawCertificates = layer1
-      .prepare('SELECT * FROM erasure_certificates ORDER BY created_at DESC')
-      .all() as ErasureCertificateRecord[];
+    const rawCertificates = (
+      isShopView
+        ? layer1
+            .prepare('SELECT * FROM erasure_certificates WHERE user_id = ? ORDER BY created_at DESC')
+            .all(user.user_id)
+        : layer1
+            .prepare('SELECT * FROM erasure_certificates ORDER BY created_at DESC')
+            .all()
+    ) as ErasureCertificateRecord[];
+
+    const rawIncidents = layer1
+      .prepare('SELECT * FROM incidents ORDER BY detected_at DESC')
+      .all() as IncidentRecord[];
+
+    const incidents = rawIncidents.map((inc) => {
+      const affectedUsers = safeJsonParse<string[]>(inc.affected_users, []);
+      const regulatorDraft = safeJsonParse<Record<string, unknown>>(
+        inc.regulator_draft,
+        {}
+      );
+      return {
+        ...inc,
+        affected_users: affectedUsers,
+        fields_exposed: safeJsonParse<string[]>(inc.fields_exposed, []),
+        fields_not_exposed: safeJsonParse<string[]>(inc.fields_not_exposed, []),
+        regulator_draft: regulatorDraft,
+        ...(typeof regulatorDraft.sha_user_key === 'string'
+          ? { sha_user_key: regulatorDraft.sha_user_key }
+          : {}),
+      };
+    });
+    const activeBreachUserIds = new Set(
+      incidents
+        .filter((incident) => !/^(RESOLVED|CLOSED)$/i.test(incident.status))
+        .flatMap((incident) => incident.affected_users)
+    );
+    const hasBreachReport = activeBreachUserIds.has(user.user_id);
+    const subjectIncidents = incidents.map((incident) => {
+      if (
+        incident.affected_users.includes(user.user_id) &&
+        incident.sha_user_key === user.sha_user_key
+      ) {
+        return incident;
+      }
+
+      const incidentWithoutKey = { ...incident };
+      delete incidentWithoutKey.sha_user_key;
+      const regulatorDraft = { ...incident.regulator_draft };
+      delete regulatorDraft.sha_user_key;
+      const userAlerts = regulatorDraft.userAlerts;
+      if (
+        typeof userAlerts === 'object' &&
+        userAlerts !== null &&
+        !Array.isArray(userAlerts)
+      ) {
+        const alerts = userAlerts as Record<string, unknown>;
+        regulatorDraft.userAlerts = Object.fromEntries(
+          Object.entries(alerts).map(([language, alert]) => [
+            language,
+            typeof alert === 'string' ? hideBreachLineageKey(alert) : alert,
+          ])
+        );
+      }
+      return {
+        ...incidentWithoutKey,
+        user_alert_en: hideBreachLineageKey(incident.user_alert_en),
+        user_alert_kn: hideBreachLineageKey(incident.user_alert_kn),
+        user_alert_hi: hideBreachLineageKey(incident.user_alert_hi),
+        regulator_draft: regulatorDraft,
+      };
+    });
 
     const erasureCertificates = rawCertificates.map((cert) => ({
       ...cert,
+      sha_user_key: 'HIDDEN — Issued only upon breach report',
       label: 'Guidance only',
       layers_cleared: safeJsonParse<string[]>(cert.layers_cleared, []),
       fields_erased: safeJsonParse<string[]>(cert.fields_erased, []),
@@ -130,22 +223,7 @@ export async function GET(request: NextRequest) {
       ),
     }));
 
-    const rawIncidents = layer1
-      .prepare('SELECT * FROM incidents ORDER BY detected_at DESC')
-      .all() as IncidentRecord[];
-
-    const incidents = rawIncidents.map((inc) => ({
-      ...inc,
-      affected_users: safeJsonParse<string[]>(inc.affected_users, []),
-      fields_exposed: safeJsonParse<string[]>(inc.fields_exposed, []),
-      fields_not_exposed: safeJsonParse<string[]>(inc.fields_not_exposed, []),
-      regulator_draft: safeJsonParse<Record<string, unknown>>(
-        inc.regulator_draft,
-        {}
-      ),
-    }));
-
-    const accessLogs = (
+    const parsedAccessLogs = (
       layer1
         .prepare('SELECT * FROM access_logs ORDER BY timestamp DESC')
         .all() as AccessLogRecord[]
@@ -154,6 +232,11 @@ export async function GET(request: NextRequest) {
       affected_user_ids: safeJsonParse<string[]>(log.affected_user_ids, []),
       fields_accessed: safeJsonParse<string[]>(log.fields_accessed, []),
     }));
+    const accessLogs = isShopView
+      ? parsedAccessLogs.filter((log) =>
+          log.affected_user_ids.includes(user.user_id)
+        )
+      : parsedAccessLogs;
 
     const chainStatus = verifyConsentChain();
 
@@ -172,7 +255,9 @@ export async function GET(request: NextRequest) {
 
     const userSummary = {
       user_id: user.user_id,
-      sha_user_key: user.sha_user_key,
+      sha_user_key: hasBreachReport && !isShopView
+        ? user.sha_user_key
+        : 'HIDDEN — Issued only upon breach report',
       name: user.name,
       email: user.email,
       phone: user.phone,
@@ -204,10 +289,12 @@ export async function GET(request: NextRequest) {
       {
         query,
         found: true,
+        hasBreachReport,
         user: {
           ...userSummary,
           masked: {
             ...userSummary,
+            name: maskName(userSummary.name),
             email: userSummary.masked_email,
             phone: userSummary.masked_phone,
           },
@@ -241,18 +328,22 @@ export async function GET(request: NextRequest) {
         blockedAttempts,
         erasureCertificates,
         accessLogs,
-        incidents,
+        incidents: isShopView ? [] : subjectIncidents,
         chainStatus,
         chainVerification: {
           ...chainStatus,
           checkedAt: new Date().toISOString(),
         },
         stats: {
-          totalUsers: userStats.totalUsers,
-          erasedUsers: userStats.erasedUsers,
-          activeProfilesLayer2: profileStats.activeProfiles,
+          totalUsers: isShopView ? 1 : userStats.totalUsers,
+          erasedUsers: isShopView
+            ? Number(Boolean(user.is_erased))
+            : userStats.erasedUsers,
+          activeProfilesLayer2: isShopView
+            ? Number(Boolean(layer2Profile))
+            : profileStats.activeProfiles,
           totalBlockedAttempts: blockedAttempts.length,
-          totalIncidents: incidents.length,
+          totalIncidents: isShopView ? 0 : incidents.length,
         },
       },
       { status: 200 }

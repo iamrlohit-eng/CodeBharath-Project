@@ -6,6 +6,12 @@ import {
   downloadErasureCertificatePdf,
   downloadIncidentPdf,
 } from '@/lib/export/pdfGenerator';
+import {
+  buildDpdpNotice3,
+  DPDP_GUIDANCE_LABEL,
+  DPDP_NOTICE_1,
+  DPDP_NOTICE_2,
+} from '@/lib/templates/dpdpNotices';
 
 type DashboardTab = 'consent' | 'erasure' | 'incidents';
 type DashboardLanguage = 'en' | 'kn' | 'hi';
@@ -22,6 +28,7 @@ interface ConsentState {
 }
 
 interface DashboardState {
+  hasBreachReport: boolean;
   user: {
     user_id: string;
     sha_user_key: string;
@@ -96,6 +103,7 @@ interface DashboardState {
     user_alert_en: string;
     user_alert_kn: string;
     user_alert_hi: string;
+    sha_user_key?: string;
     regulator_draft: Record<string, unknown>;
     status: string;
   }>;
@@ -105,6 +113,35 @@ interface DashboardState {
     totalBlockedAttempts: number;
     totalIncidents: number;
   };
+}
+
+interface DirectoryAccount {
+  user_id: string;
+  name: string;
+  email: string;
+  phone: string;
+  is_erased: boolean;
+  status: string;
+  latest_request: {
+    request_id: string;
+    type: 'CONSENT_WITHDRAWAL' | 'DATA_ERASURE';
+    field: string | null;
+    purpose: string | null;
+    status: string;
+    created_at: string;
+  } | null;
+}
+
+interface PrivacyRequest {
+  request_id: string;
+  user_id: string;
+  display_name: string;
+  request_type: 'CONSENT_WITHDRAWAL' | 'DATA_ERASURE';
+  field: string | null;
+  purpose: string | null;
+  status: string;
+  created_at: string;
+  processed_at: string | null;
 }
 
 const LIMITATION =
@@ -143,6 +180,10 @@ async function readJson<T>(response: Response): Promise<T> {
 
 export default function DashboardPage() {
   const [state, setState] = useState<DashboardState | null>(null);
+  const [accounts, setAccounts] = useState<DirectoryAccount[]>([]);
+  const [privacyRequests, setPrivacyRequests] = useState<PrivacyRequest[]>([]);
+  const [authReady, setAuthReady] = useState(false);
+  const [authorized, setAuthorized] = useState(false);
   const [tab, setTab] = useState<DashboardTab>('consent');
   const [query, setQuery] = useState('user_402');
   const [language, setLanguage] = useState<DashboardLanguage>('en');
@@ -152,7 +193,7 @@ export default function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const loadState = useCallback(async (lookup: string) => {
+  const loadState = useCallback(async (lookup: string): Promise<boolean> => {
     setLoading(true);
     setError(null);
     try {
@@ -163,16 +204,74 @@ export default function DashboardPage() {
       const nextState = await readJson<DashboardState>(response);
       setState(nextState);
       setQuery(lookup);
+      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load governance state.');
+      return false;
     } finally {
       setLoading(false);
     }
   }, []);
 
+  const loadAccounts = useCallback(async (): Promise<void> => {
+    const response = await fetch('/api/governance/accounts', {
+      cache: 'no-store',
+    });
+    const data = await readJson<{
+      accounts: DirectoryAccount[];
+      requests: PrivacyRequest[];
+    }>(response);
+    setAccounts(data.accounts);
+    setPrivacyRequests(data.requests);
+  }, []);
+
   useEffect(() => {
-    void loadState('user_402');
-  }, [loadState]);
+    let active = true;
+    void (async () => {
+      try {
+        const response = await fetch('/api/auth/session', { cache: 'no-store' });
+        if (response.status === 401) {
+          window.location.replace('/login');
+          return;
+        }
+        const data = await readJson<{
+          session: { role: string; username?: string };
+        }>(response);
+        if (data.session.role !== 'developer') {
+          window.location.replace('/login');
+          return;
+        }
+        if (!active) return;
+        localStorage.setItem('consentos-session', JSON.stringify(data.session));
+        setAuthorized(true);
+        await Promise.all([loadState('user_402'), loadAccounts()]);
+      } catch (cause) {
+        if (active) {
+          setError(cause instanceof Error ? cause.message : 'Unable to verify developer login.');
+          window.location.replace('/login');
+        }
+      } finally {
+        if (active) setAuthReady(true);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [loadAccounts, loadState]);
+
+  useEffect(() => {
+    if (!authorized) return;
+    const intervalId = window.setInterval(() => {
+      void loadAccounts().catch((cause) => {
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : 'Unable to refresh requested accounts.'
+        );
+      });
+    }, 5000);
+    return () => window.clearInterval(intervalId);
+  }, [authorized, loadAccounts]);
 
   async function mutate(key: string, url: string, body?: unknown) {
     setBusy(key);
@@ -186,6 +285,7 @@ export default function DashboardPage() {
       });
       await readJson(response);
       await loadState(query);
+      await loadAccounts();
       setNotice('Change saved to the live SQLite database.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The request failed.');
@@ -194,11 +294,51 @@ export default function DashboardPage() {
     }
   }
 
+  async function handleInspectSubject(userId: string) {
+    setTab('consent');
+    await loadState(userId);
+  }
+
+  async function handleProcessErasure(userId: string) {
+    setBusy(`erase-${userId}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await fetch('/api/governance/erasure', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId, triggerType: 'ON_DEMAND' }),
+      });
+      await readJson(response);
+      await Promise.all([loadState(userId), loadAccounts()]);
+      setNotice(`Erasure request for ${userId} processed and certified.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to process erasure request.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleLogout() {
+    try {
+      const response = await fetch('/api/auth/logout', { method: 'POST' });
+      if (!response.ok) throw new Error(`Logout failed (${response.status}).`);
+      localStorage.removeItem('consentos-session');
+      window.location.replace('/login');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Logout failed.');
+    }
+  }
+
   const selectedUser = state?.user;
   const latestCertificate = state?.erasureCertificates.find(
     (certificate) => certificate.user_id === selectedUser?.user_id
   );
-  const latestIncident = state?.incidents[0];
+  const latestIncident = state?.hasBreachReport
+    ? state.incidents.find((incident) =>
+        incident.affected_users.includes(selectedUser?.user_id ?? '')
+      )
+    : undefined;
 
   function handleDownloadCertificate() {
     if (!latestCertificate) return;
@@ -224,6 +364,34 @@ export default function DashboardPage() {
           : 'Incident PDF could not be generated.'
       );
     }
+  }
+
+  async function handleCopyKeyAndOpenLineage() {
+    const key = latestIncident?.sha_user_key;
+    if (!key) return;
+
+    try {
+      await navigator.clipboard.writeText(key);
+      setTab('erasure');
+      if (await loadState(key)) {
+        setQuery(selectedUser?.user_id ?? 'user_402');
+        setNotice('Breach lineage key copied. Lineage data is now loaded for this key.');
+      }
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Unable to copy the breach lineage key.'
+      );
+    }
+  }
+
+  if (!authReady || !authorized) {
+    return (
+      <main className="login-shell">
+        <p className="governance-loading">Verifying developer access…</p>
+      </main>
+    );
   }
 
   return (
@@ -254,6 +422,9 @@ export default function DashboardPage() {
         <nav className="governance-nav" aria-label="Main navigation">
           <Link href="/shop">Seed Shopping App</Link>
           <Link href="/dashboard" aria-current="page">Dashboard</Link>
+          <button type="button" className="button-secondary" onClick={() => void handleLogout()}>
+            Logout (lohith)
+          </button>
         </nav>
       </header>
 
@@ -277,6 +448,22 @@ export default function DashboardPage() {
             placeholder="user_402 or sha_user_key"
           />
           <button type="submit" disabled={loading}>Lookup</button>
+          <label htmlFor="account-quick-select">Customer directory</label>
+          <select
+            id="account-quick-select"
+            defaultValue=""
+            onChange={(event) => {
+              if (event.target.value) void handleInspectSubject(event.target.value);
+              event.target.value = '';
+            }}
+          >
+            <option value="">Choose a seeded account…</option>
+            {accounts.map((account) => (
+              <option key={account.user_id} value={account.user_id}>
+                {account.name} · {account.user_id} · {account.status}
+              </option>
+            ))}
+          </select>
         </form>
         <button
           className="button-secondary"
@@ -297,6 +484,98 @@ export default function DashboardPage() {
 
       {error && <p className="governance-message error" role="alert">{error}</p>}
       {notice && <p className="governance-message success" role="status">{notice}</p>}
+      <section className="governance-directory">
+        <div className="panel-heading">
+          <div>
+            <h2>Requested Accounts &amp; Customer Directory</h2>
+            <p>Live privacy requests and masked customer records from Layer 1 SQLite.</p>
+          </div>
+          <div className="governance-actions">
+            <span className="pill pill-neutral">{accounts.length} seeded accounts</span>
+            <button
+              type="button"
+              className="button-secondary"
+              onClick={() => void loadAccounts().catch((cause) =>
+                setError(cause instanceof Error ? cause.message : 'Unable to refresh accounts.')
+              )}
+            >
+              Refresh Requests
+            </button>
+          </div>
+        </div>
+        <h3>Recent requests</h3>
+        {privacyRequests.length === 0 ? (
+          <p className="notice-copy">No customer privacy requests have been recorded.</p>
+        ) : (
+          <div className="request-list">
+            {privacyRequests.slice(0, 8).map((request) => (
+              <article className="request-row" key={request.request_id}>
+                <div>
+                  <strong>{request.display_name} · {request.user_id}</strong>
+                  <span>
+                    {request.request_type === 'DATA_ERASURE'
+                      ? 'Data erasure request'
+                      : `Consent withdrawn${request.field ? ` · ${request.field}:${request.purpose}` : ''}`}
+                    {' · '}{new Date(request.created_at).toLocaleString()}
+                  </span>
+                  <small>{request.status}</small>
+                </div>
+                <div className="governance-actions">
+                  <button
+                    type="button"
+                    className="button-secondary"
+                    onClick={() => void handleInspectSubject(request.user_id)}
+                  >
+                    Inspect Subject
+                  </button>
+                  {request.request_type === 'DATA_ERASURE' &&
+                    request.status === 'REQUESTED' && (
+                      <button
+                        type="button"
+                        className="button-danger"
+                        disabled={busy !== null}
+                        onClick={() => void handleProcessErasure(request.user_id)}
+                      >
+                        {busy === `erase-${request.user_id}` ? 'Processing…' : 'Process Erasure'}
+                      </button>
+                    )}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+        <details className="directory-details">
+          <summary>Customer directory · {accounts.length} accounts</summary>
+          <div className="governance-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Subject</th><th>Email</th><th>Phone</th><th>Request status</th><th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {accounts.map((account) => (
+                  <tr key={account.user_id}>
+                    <td>{account.name} <small>{account.user_id}</small></td>
+                    <td>{account.email}</td>
+                    <td>{account.phone}</td>
+                    <td><span className="status-pill">{account.status}</span></td>
+                    <td>
+                      <button
+                        type="button"
+                        className="button-secondary"
+                        onClick={() => void handleInspectSubject(account.user_id)}
+                      >
+                        Inspect Subject
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </section>
       {loading && !state ? (
         <p className="governance-loading">Loading live governance data…</p>
       ) : state && selectedUser ? (
@@ -354,6 +633,13 @@ export default function DashboardPage() {
                   {busy === 'verify' ? 'Verifying…' : 'Verify hash chain'}
                 </button>
               </div>
+              <article className="dpdp-notice">
+                <span className="pill pill-amber">{DPDP_GUIDANCE_LABEL}</span>
+                <h3>{DPDP_NOTICE_1.title}</h3>
+                <p>{DPDP_NOTICE_1.purpose}</p>
+                <p>{DPDP_NOTICE_1.sharing}</p>
+                <p>{DPDP_NOTICE_1.rights}</p>
+              </article>
               <div className="governance-consent-list">
                 {state.consents.map((consent) => {
                   const key = `${consent.field}:${consent.purpose}`;
@@ -385,6 +671,12 @@ export default function DashboardPage() {
                   );
                 })}
               </div>
+              <p className="governance-row">
+                <strong>SHA user key:</strong>{' '}
+                <span className="rule-based-badge">
+                  Hidden (Revealed only in Breach Report)
+                </span>
+              </p>
               <h3>Recent blocked attempts</h3>
               {state.blockedAttempts.slice(0, 8).map((attempt) => (
                 <p className="governance-row" key={attempt.id}>
@@ -438,8 +730,18 @@ export default function DashboardPage() {
                   </button>
                 </div>
               </div>
+              <article className="dpdp-notice">
+                <span className="pill pill-amber">{DPDP_GUIDANCE_LABEL}</span>
+                <h3>{DPDP_NOTICE_2.title}</h3>
+                <p>{DPDP_NOTICE_2.warning}</p>
+                <p>
+                  {DPDP_NOTICE_2.proof.replace('user_402', selectedUser.user_id)}
+                  {latestCertificate ? ` Certificate ID: ${latestCertificate.cert_id}.` : ''}
+                </p>
+                <p>{DPDP_NOTICE_2.limitation}</p>
+              </article>
               <div className="governance-lineage">
-                <article><h3>Layer 1 · Relational SQL</h3><p>PII status: {selectedUser.is_erased ? 'ERASED' : 'ACTIVE'}</p><p>Orders retain anonymized IDs and order totals.</p></article>
+                <article><h3>Layer 1 · Relational SQL</h3><p>PII status: {selectedUser.is_erased ? 'ERASED' : 'ACTIVE'}</p><p>Orders retain anonymized IDs and order totals.</p><p><strong>SHA user key:</strong> <span className="rule-based-badge">Hidden (Revealed only in Breach Report)</span></p></article>
                 <article><h3>Layer 2 · Profile store</h3><p>Status: {state.layer2Profile ? 'ACTIVE' : 'WIPED'}</p><p>{state.layer2Profile ? 'Profile attributes present.' : 'Profile data deleted / null.'}</p></article>
               </div>
               {state.orders.map((order) => (
@@ -518,6 +820,26 @@ export default function DashboardPage() {
                         ? latestIncident.user_alert_hi
                         : latestIncident.user_alert_en}
                   </p>
+                  <article className="dpdp-notice dpdp-breach-notice">
+                        <span className="pill pill-amber">{DPDP_GUIDANCE_LABEL}</span>
+                        <p className="preserve-lines">
+                          {buildDpdpNotice3(latestIncident.sha_user_key)}
+                        </p>
+                  </article>
+                  {latestIncident.sha_user_key && (
+                    <div className="incident-lineage-key">
+                      <strong>Your Breach Verification &amp; Lineage Key</strong>
+                      <code>{latestIncident.sha_user_key}</code>
+                      <p>Use this key in ConsentOS Lineage Search to inspect or erase your records.</p>
+                      <button
+                        type="button"
+                        className="button-primary"
+                        onClick={() => void handleCopyKeyAndOpenLineage()}
+                      >
+                        Copy Key &amp; Open Lineage Erasure
+                      </button>
+                    </div>
+                  )}
                   </div>
                   <article className="governance-certificate">
                     <h3>Regulator incident report draft</h3>

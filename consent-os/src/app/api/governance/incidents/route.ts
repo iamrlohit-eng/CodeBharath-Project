@@ -1,9 +1,18 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { authorizeDeveloper } from '@/lib/auth/session';
 import { getLayer1Db } from '@/lib/db/layer1';
 import { ensureSeeded } from '@/lib/db/seed';
 import type { AccessLogRecord, IncidentRecord } from '@/lib/types';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const authorization = authorizeDeveloper(request);
+  if (!authorization.authorized) {
+    return NextResponse.json(
+      { error: authorization.error },
+      { status: authorization.status }
+    );
+  }
+
   try {
     ensureSeeded();
     const layer1 = getLayer1Db();

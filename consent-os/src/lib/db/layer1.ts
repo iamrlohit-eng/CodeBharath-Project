@@ -93,6 +93,23 @@ function initLayer1Schema(db: Database.Database): void {
       status TEXT NOT NULL DEFAULT 'DRAFT - Guidance only'
     );
 
+    CREATE TABLE IF NOT EXISTS privacy_requests (
+      request_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      request_type TEXT NOT NULL CHECK(request_type IN ('CONSENT_WITHDRAWAL', 'DATA_ERASURE')),
+      field TEXT,
+      purpose TEXT,
+      status TEXT NOT NULL DEFAULT 'REQUESTED',
+      created_at TEXT NOT NULL,
+      processed_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS locked_export_actors (
+      actor TEXT PRIMARY KEY,
+      incident_id TEXT NOT NULL,
+      locked_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_consent_lookup
       ON consent_ledger (user_id, field, purpose, id DESC);
 
@@ -101,6 +118,9 @@ function initLayer1Schema(db: Database.Database): void {
 
     CREATE INDEX IF NOT EXISTS idx_access_logs_ts
       ON access_logs (timestamp);
+
+    CREATE INDEX IF NOT EXISTS idx_privacy_requests_user
+      ON privacy_requests (user_id, created_at DESC);
   `);
 
   const incidentColumns = db
@@ -157,6 +177,17 @@ function initLayer1Schema(db: Database.Database): void {
         storedDraft = {};
       }
 
+      const affectedUsers = parseStringArray(incident.affected_users);
+      const existingLineageKey =
+        typeof storedDraft.sha_user_key === 'string'
+          ? storedDraft.sha_user_key
+          : affectedUsers.includes('user_402')
+            ? (
+                db
+                  .prepare('SELECT sha_user_key FROM users WHERE user_id = ?')
+                  .get('user_402') as { sha_user_key: string } | undefined
+              )?.sha_user_key
+            : undefined;
       const alerts = generateIncidentAlerts(
         {
           incidentId: incident.incident_id,
@@ -171,9 +202,10 @@ function initLayer1Schema(db: Database.Database): void {
               ? storedDraft.endpoint
               : '/api/app/export-users',
           affectedCount: incident.affected_count,
-          affectedUsers: parseStringArray(incident.affected_users),
+          affectedUsers,
           fieldsExposed: parseStringArray(incident.fields_exposed),
           fieldsNotExposed: parseStringArray(incident.fields_not_exposed),
+          ...(existingLineageKey ? { lineageKey: existingLineageKey } : {}),
         },
         typeof storedDraft.ruleTriggered === 'string'
           ? storedDraft.ruleTriggered

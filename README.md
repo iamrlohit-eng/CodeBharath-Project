@@ -47,15 +47,38 @@ ai-studio/code/
 Run the Next.js application from the workspace root:
 
 ```powershell
-npm install
+npm run install:app
 npm run dev
 ```
 
 Open:
 
-- `http://localhost:3000/` — redirects to the storefront
+- `http://localhost:3000/` — redirects to the unified login page
+- `http://localhost:3000/login` — customer or developer login
 - `http://localhost:3000/shop` — VastraShop demo storefront
 - `http://localhost:3000/dashboard` — governance dashboard
+
+### Demo Login
+
+- **Customer:** choose Customer Login; use a seeded first name such as `Sunita` as
+  the username and the full seeded name `Sunita Rao` as the password. Both match
+  case-insensitively. Customers can view and change only their own consent choices,
+  request erasure, and use their own storefront.
+- **Developer:** username `lohith`, password `lohith`. This opens the governance
+  dashboard and developer-only controls.
+
+The application stores an eight-hour signed, HttpOnly session cookie and a
+role-specific convenience record in browser local storage. For production, configure
+`CONSENTOS_SESSION_SECRET` with a strong secret; the built-in fallback is for local
+demonstration only.
+
+Customer consent withdrawals and erasure requests are written to the Layer 1
+`privacy_requests` table. The dashboard refreshes its masked request list every five
+seconds and can inspect or process requests.
+
+The storefront, consent dashboard, erasure certificate, and incident PDF include
+plain-English DPDP Act demonstration notices. They are guidance only and do not claim
+legal compliance.
 
 You can also run commands from `consent-os/` directly:
 

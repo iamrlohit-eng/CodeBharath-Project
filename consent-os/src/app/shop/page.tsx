@@ -3,12 +3,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import ActionResultViewer from '@/components/ActionResultViewer';
+import { DPDP_NOTICE_1, DPDP_GUIDANCE_LABEL } from '@/lib/templates/dpdpNotices';
+
+type AuthSession =
+  | { role: 'customer'; userId: string; displayName: string }
+  | { role: 'developer'; username: 'lohith' };
 
 interface GovernanceStateResponse {
   user: {
     masked: {
       user_id: string;
-      sha_user_key: string;
       name: string;
       email: string;
       phone: string;
@@ -43,8 +47,10 @@ interface GovernanceStateResponse {
     };
   };
   consents: Array<{
+    user_id: string;
     field: string;
     purpose: string;
+    purpose_key: string;
     action: 'GRANTED' | 'WITHDRAWN';
     timestamp: string;
   }>;
@@ -90,7 +96,7 @@ const APP_ACTIONS: ActionConfig[] = [
     consentTag: 'email:order_updates',
     endpoint: '/api/app/order-update',
     description:
-      'Sends transactional order status email for Sunita’s Silk Dress order via ConsentOS gate.',
+      'Sends a transactional order status email through the ConsentOS consent gate.',
     body: { userId: 'user_402' },
   },
   {
@@ -138,19 +144,23 @@ const APP_ACTIONS: ActionConfig[] = [
 
 export default function ShopPage() {
   const [state, setState] = useState<GovernanceStateResponse | null>(null);
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [loadingState, setLoadingState] = useState<boolean>(true);
   const [resetting, setResetting] = useState<boolean>(false);
   const [runningKey, setRunningKey] = useState<ActionKey | null>(null);
   const [results, setResults] = useState<Partial<Record<ActionKey, ActionResult>>>({});
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
 
-  const loadShopState = useCallback(async () => {
+  const loadShopState = useCallback(async (userId: string) => {
     setLoadingState(true);
     setErrorBanner(null);
     try {
-      const res = await fetch('/api/governance/state?query=user_402', {
-        cache: 'no-store',
-      });
+      const res = await fetch(
+        `/api/governance/state?query=${encodeURIComponent(userId)}&view=shop`,
+        { cache: 'no-store' }
+      );
       if (!res.ok) {
         const errData = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(errData.error || `Failed to load user state (${res.status})`);
@@ -167,7 +177,38 @@ export default function ShopPage() {
   }, []);
 
   useEffect(() => {
-    void loadShopState();
+    let active = true;
+    void (async () => {
+      try {
+        const response = await fetch('/api/auth/session', { cache: 'no-store' });
+        if (response.status === 401) {
+          window.location.replace('/login');
+          return;
+        }
+        if (!response.ok) {
+          throw new Error(`Session check failed (${response.status}).`);
+        }
+        const data = (await response.json()) as { session: AuthSession };
+        if (!active) return;
+        setSession(data.session);
+        localStorage.setItem('consentos-session', JSON.stringify(data.session));
+        await loadShopState(
+          data.session.role === 'customer' ? data.session.userId : 'user_402'
+        );
+      } catch (error) {
+        if (active) {
+          setErrorBanner(
+            error instanceof Error ? error.message : 'Unable to verify login.'
+          );
+          window.location.replace('/login');
+        }
+      } finally {
+        if (active) setAuthReady(true);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, [loadShopState]);
 
   async function handleResetSeed() {
@@ -179,7 +220,7 @@ export default function ShopPage() {
         throw new Error(`Reset failed with HTTP ${res.status}`);
       }
       setResults({});
-      await loadShopState();
+      await loadShopState('user_402');
     } catch (err) {
       setErrorBanner(
         err instanceof Error ? err.message : 'Failed to reset seed database'
@@ -210,7 +251,9 @@ export default function ShopPage() {
         },
       }));
 
-      await loadShopState();
+      await loadShopState(
+        session?.role === 'customer' ? session.userId : 'user_402'
+      );
     } catch (err) {
       setErrorBanner(
         err instanceof Error ? err.message : `Request to ${action.endpoint} failed`
@@ -220,12 +263,99 @@ export default function ShopPage() {
     }
   }
 
+  async function handleConsentChange(
+    item: GovernanceStateResponse['consents'][number]
+  ) {
+    if (session?.role !== 'customer') return;
+    setErrorBanner(null);
+    setActionNotice(null);
+    try {
+      const response = await fetch('/api/governance/consent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: session.userId,
+          field: item.field,
+          purpose: item.purpose,
+          action: item.action === 'GRANTED' ? 'WITHDRAWN' : 'GRANTED',
+        }),
+      });
+      const data = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        throw new Error(data.error ?? `Consent update failed (${response.status}).`);
+      }
+      await loadShopState(session.userId);
+      setActionNotice(
+        item.action === 'GRANTED'
+          ? 'Consent withdrawn. Future requests for this purpose will be blocked.'
+          : 'Consent recorded for this purpose.'
+      );
+    } catch (error) {
+      setErrorBanner(error instanceof Error ? error.message : 'Consent update failed.');
+    }
+  }
+
+  async function handleErasureRequest() {
+    if (session?.role !== 'customer') return;
+    setErrorBanner(null);
+    setActionNotice(null);
+    try {
+      const response = await fetch('/api/governance/erasure-request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: session.userId }),
+      });
+      const data = (await response.json()) as { error?: string; message?: string };
+      if (!response.ok) {
+        throw new Error(data.error ?? `Request failed (${response.status}).`);
+      }
+      setActionNotice(data.message ?? 'Your request was recorded.');
+      await loadShopState(session.userId);
+    } catch (error) {
+      setErrorBanner(
+        error instanceof Error ? error.message : 'Unable to request data erasure.'
+      );
+    }
+  }
+
+  async function handleLogout() {
+    try {
+      const response = await fetch('/api/auth/logout', { method: 'POST' });
+      if (!response.ok) throw new Error(`Logout failed (${response.status}).`);
+    } catch (error) {
+      setErrorBanner(error instanceof Error ? error.message : 'Logout failed.');
+      return;
+    }
+    localStorage.removeItem('consentos-session');
+    window.location.replace('/login');
+  }
+
   const user = state?.user.masked;
   const orders = state?.lineage.layer1.orders ?? [];
   const primaryOrder =
     orders.find((o) => o.product_name.toLowerCase().includes('silk dress')) ??
     orders[0] ??
     null;
+  const visibleActions =
+    session?.role === 'developer'
+      ? APP_ACTIONS
+      : APP_ACTIONS.filter((action) => action.key !== 'export-users').map(
+          (action) => ({
+            ...action,
+            body: {
+              ...action.body,
+              userId: session?.role === 'customer' ? session.userId : '',
+            },
+          })
+        );
+
+  if (!authReady || !session) {
+    return (
+      <main className="login-shell">
+        <p className="governance-loading">Verifying your ConsentOS session…</p>
+      </main>
+    );
+  }
 
   return (
     <div className="vastra-container">
@@ -249,24 +379,34 @@ export default function ShopPage() {
           {user && (
             <span
               className={`pill ${user.is_erased ? 'pill-red' : 'pill-green'}`}
-              title={`SHA Key: ${user.sha_user_key}`}
             >
               {user.is_erased
                 ? `Logged in: ${user.user_id} [ERASED]`
                 : `Logged in: ${user.name} (${user.user_id})`}
             </span>
           )}
+          {session.role === 'developer' && (
+            <>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => void handleResetSeed()}
+                disabled={resetting}
+              >
+                {resetting ? 'Resetting...' : 'Reset Seed Data'}
+              </button>
+              <Link href="/dashboard" className="btn btn-primary">
+                Open ConsentOS Dashboard →
+              </Link>
+            </>
+          )}
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={() => void handleResetSeed()}
-            disabled={resetting}
+            onClick={() => void handleLogout()}
           >
-            {resetting ? 'Resetting...' : 'Reset Seed Data'}
+            Logout
           </button>
-          <Link href="/dashboard" className="btn btn-primary">
-            Open ConsentOS Dashboard →
-          </Link>
         </div>
       </header>
 
@@ -282,6 +422,9 @@ export default function ShopPage() {
         >
           <strong>Error:</strong> {errorBanner}
         </div>
+      )}
+      {actionNotice && (
+        <p className="governance-message success" role="status">{actionNotice}</p>
       )}
 
       <div className="vastra-grid">
@@ -358,9 +501,6 @@ export default function ShopPage() {
                     Phone: <code>{user.phone}</code>
                   </li>
                   <li>
-                    SHA Key: <code>{user.sha_user_key}</code>
-                  </li>
-                  <li>
                     Layer 2 Profile:{' '}
                     <code>{state?.lineage.layer2.status ?? 'UNKNOWN'}</code>
                   </li>
@@ -369,56 +509,94 @@ export default function ShopPage() {
             </div>
           </section>
 
-          <section className="card">
-            <h2 className="card-title">
-              <span>Persisted Consent &amp; Telemetry</span>
-              <span className="pill pill-neutral">
-                {state?.stats.totalUsers ?? 0} Users
-              </span>
-            </h2>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-              {(state?.consents ?? []).map((item) => (
-                <div
-                  key={`${item.field}:${item.purpose}`}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    fontSize: '0.82rem',
-                    padding: '0.4rem 0.6rem',
-                    borderRadius: '8px',
-                    background: 'var(--surface-muted)',
-                  }}
-                >
-                  <code>
-                    {item.field}:{item.purpose}
-                  </code>
-                  <span
-                    className={`pill ${
-                      item.action === 'GRANTED' ? 'pill-green' : 'pill-red'
-                    }`}
+          {session.role === 'developer' && (
+            <section className="card">
+              <h2 className="card-title">
+                <span>Persisted Consent &amp; Telemetry</span>
+                <span className="pill pill-neutral">
+                  {state?.stats.totalUsers ?? 0} Users
+                </span>
+              </h2>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                {(state?.consents ?? []).map((item) => (
+                  <div
+                    key={`${item.field}:${item.purpose}`}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      fontSize: '0.82rem',
+                      padding: '0.4rem 0.6rem',
+                      borderRadius: '8px',
+                      background: 'var(--surface-muted)',
+                    }}
                   >
-                    {item.action}
-                  </span>
-                </div>
-              ))}
-            </div>
+                    <code>{item.field}:{item.purpose}</code>
+                    <span className={`pill ${item.action === 'GRANTED' ? 'pill-green' : 'pill-red'}`}>
+                      {item.action}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div
+                style={{
+                  marginTop: '0.9rem',
+                  paddingTop: '0.75rem',
+                  borderTop: '1px solid var(--border)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  fontSize: '0.8rem',
+                  color: 'var(--text-muted)',
+                }}
+              >
+                <span>Blocked Attempts: {state?.stats.totalBlockedAttempts ?? 0}</span>
+                <span>Breach Incidents: {state?.stats.totalIncidents ?? 0}</span>
+              </div>
+            </section>
+          )}
 
-            <div
-              style={{
-                marginTop: '0.9rem',
-                paddingTop: '0.75rem',
-                borderTop: '1px solid var(--border)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                fontSize: '0.8rem',
-                color: 'var(--text-muted)',
-              }}
-            >
-              <span>Blocked Attempts: {state?.stats.totalBlockedAttempts ?? 0}</span>
-              <span>Breach Incidents: {state?.stats.totalIncidents ?? 0}</span>
-            </div>
+          <section className="card">
+            <h2 className="card-title">Consent &amp; self-service</h2>
+            {session.role === 'customer' ? (
+              <>
+                {(state?.consents ?? []).map((item) => (
+                  <div className="shop-consent-row" key={`${item.field}:${item.purpose}`}>
+                    <span>
+                      <strong>{item.field}:{item.purpose}</strong>
+                      <small>{item.action}</small>
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={user?.is_erased || loadingState}
+                      onClick={() => void handleConsentChange(item)}
+                    >
+                      {item.action === 'GRANTED' ? 'Withdraw' : 'Enable'}
+                    </button>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  className="btn btn-danger-outline"
+                  disabled={user?.is_erased || loadingState}
+                  onClick={() => void handleErasureRequest()}
+                >
+                  Request Data Erasure
+                </button>
+              </>
+            ) : (
+              <p className="notice-copy">
+                Use the Developer Dashboard to inspect requests and process erasure.
+              </p>
+            )}
+          </section>
+
+          <section className="card dpdp-notice">
+            <span className="pill pill-amber">{DPDP_GUIDANCE_LABEL}</span>
+            <h2 className="card-title">{DPDP_NOTICE_1.title}</h2>
+            <p>{DPDP_NOTICE_1.purpose}</p>
+            <p>{DPDP_NOTICE_1.sharing}</p>
+            <p>{DPDP_NOTICE_1.rights}</p>
           </section>
         </aside>
 
@@ -432,14 +610,15 @@ export default function ShopPage() {
             <p style={{ margin: 0, fontSize: '0.87rem', color: 'var(--text-muted)' }}>
               Every button below routes through ConsentOS middleware against live SQLite
               databases (<code>data/layer1_sql.db</code> &amp;{' '}
-              <code>data/layer2_profile_store.db</code>). Withdraw a consent or erase{' '}
-              <code>user_402</code> via governance APIs and refresh this page—blocks and
-              erasure persist across reloads.
+              <code>data/layer2_profile_store.db</code>).{' '}
+              {session.role === 'customer'
+                ? 'Actions are limited to your account and current consent choices.'
+                : 'Developer controls exercise consent enforcement and breach monitoring.'}
             </p>
           </div>
 
           <div className="action-list">
-            {APP_ACTIONS.map((action, index) => {
+            {visibleActions.map((action, index) => {
               const result = results[action.key];
               const isRunning = runningKey === action.key;
 

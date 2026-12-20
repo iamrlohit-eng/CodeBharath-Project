@@ -1,8 +1,17 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { authorizeDeveloper } from '@/lib/auth/session';
 import { ensureSeeded } from '@/lib/db/seed';
 import { verifyConsentChain } from '@/lib/crypto/hashChain';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const authorization = authorizeDeveloper(request);
+  if (!authorization.authorized) {
+    return NextResponse.json(
+      { error: authorization.error },
+      { status: authorization.status }
+    );
+  }
+
   try {
     ensureSeeded();
     const result = verifyConsentChain();

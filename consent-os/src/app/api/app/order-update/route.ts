@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { authorizeUser } from '@/lib/auth/session';
 import { getLayer1Db } from '@/lib/db/layer1';
 import { ensureSeeded } from '@/lib/db/seed';
 import { checkConsent } from '@/lib/middleware/consentGate';
@@ -22,6 +23,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: 'Missing required field: userId' },
         { status: 400 }
+      );
+    }
+
+    const authorization = authorizeUser(request, userId);
+    if (!authorization.authorized) {
+      return NextResponse.json(
+        { error: authorization.error },
+        { status: authorization.status }
       );
     }
 
@@ -65,7 +74,10 @@ export async function POST(request: NextRequest) {
       .get(userId) as OrderRecord | undefined;
 
     logAccess({
-      actor: 'SYSTEM_ADMIN',
+      actor:
+        authorization.session.role === 'developer'
+          ? 'SYSTEM_ADMIN'
+          : `CUSTOMER_${authorization.session.userId}`,
       endpoint: '/api/app/order-update',
       userIds: [userId],
       fieldsAccessed: ['email'],

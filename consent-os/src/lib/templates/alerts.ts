@@ -14,6 +14,7 @@ export interface AlertGenerationInput {
   affectedUsers: string[];
   fieldsExposed: string[];
   fieldsNotExposed: string[];
+  lineageKey?: string;
 }
 
 export interface GeneratedAlerts {
@@ -109,6 +110,9 @@ function buildEnglishAlert(input: AlertGenerationInput): string {
     `[Guidance only] Security Notice (${input.incidentId})`,
     `What happened: ${localizeIncidentType(input.incidentType, 'en')} detected on VastraShop at ${input.detectedAt}.`,
     `Affected customer records: ${input.affectedCount}. Sample subject IDs: ${sampleAffectedUsers(input.affectedUsers, 'en')}.`,
+    ...(input.lineageKey
+      ? [`Your Breach Verification & Lineage Key: ${input.lineageKey} (Use this key in ConsentOS Lineage Search to inspect or erase your records).`]
+      : []),
     `What was exposed: ${localizeFields(input.fieldsExposed, 'en')}.`,
     `What remained safe: ${localizeFields(input.fieldsNotExposed, 'en')}.`,
     'Recommended action: Watch out for phishing emails or unknown calls and SMS messages.',
@@ -121,6 +125,9 @@ function buildKannadaAlert(input: AlertGenerationInput): string {
     `[ಮಾರ್ಗದರ್ಶನ ಮಾತ್ರ / Guidance only] ಭದ್ರತಾ ಸೂಚನೆ (${input.incidentId})`,
     `ಏನಾಯಿತು: ${input.detectedAt} ರಂದು ವಸ್ತ್ರಶಾಪ್ (VastraShop) ನಲ್ಲಿ ${localizeIncidentType(input.incidentType, 'kn')} ಪತ್ತೆಯಾಗಿದೆ.`,
     `ಬಾಧಿತ ಗ್ರಾಹಕ ದಾಖಲೆಗಳು: ${input.affectedCount}. ಕೆಲವು ವಿಷಯ IDಗಳು: ${sampleAffectedUsers(input.affectedUsers, 'kn')}.`,
+    ...(input.lineageKey
+      ? [`Your Breach Verification & Lineage Key: ${input.lineageKey} (Use this key in ConsentOS Lineage Search to inspect or erase your records).`]
+      : []),
     `ಯಾವ ಮಾಹಿತಿ ಬಹಿರಂಗವಾಯಿತು: ${localizeFields(input.fieldsExposed, 'kn')}.`,
     `ಯಾವ ಮಾಹಿತಿ ಸುರಕ್ಷಿತವಾಗಿತ್ತು: ${localizeFields(input.fieldsNotExposed, 'kn')}.`,
     'ಶಿಫಾರಸು ಮಾಡಿದ ಕ್ರಮ: ಫಿಶಿಂಗ್ ಇಮೇಲ್‌ಗಳು ಅಥವಾ ಅಪರಿಚಿತ ಕರೆಗಳು ಮತ್ತು SMS ಸಂದೇಶಗಳ ಬಗ್ಗೆ ಎಚ್ಚರದಿಂದಿರಿ.',
@@ -133,6 +140,9 @@ function buildHindiAlert(input: AlertGenerationInput): string {
     `[केवल मार्गदर्शन / Guidance only] सुरक्षा सूचना (${input.incidentId})`,
     `${input.detectedAt} को VastraShop पर ${localizeIncidentType(input.incidentType, 'hi')} का पता चला।`,
     `प्रभावित ग्राहक रिकॉर्ड: ${input.affectedCount}। कुछ विषय IDs: ${sampleAffectedUsers(input.affectedUsers, 'hi')}।`,
+    ...(input.lineageKey
+      ? [`Your Breach Verification & Lineage Key: ${input.lineageKey} (Use this key in ConsentOS Lineage Search to inspect or erase your records).`]
+      : []),
     `कौन-सी जानकारी उजागर हुई: ${localizeFields(input.fieldsExposed, 'hi')}।`,
     `कौन-सी जानकारी सुरक्षित रही: ${localizeFields(input.fieldsNotExposed, 'hi')}।`,
     'अनुशंसित कार्रवाई: फ़िशिंग ईमेल या अनजान कॉल और SMS से सावधान रहें।',
@@ -163,6 +173,7 @@ export function generateIncidentAlerts(
     endpoint: input.endpoint,
     affectedPrincipalCount: input.affectedCount,
     affectedUsers: input.affectedUsers,
+    ...(input.lineageKey ? { sha_user_key: input.lineageKey } : {}),
     fieldsExposed: input.fieldsExposed,
     fieldsNotExposed: input.fieldsNotExposed,
     containmentAction,

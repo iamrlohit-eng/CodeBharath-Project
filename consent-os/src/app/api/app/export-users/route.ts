@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { authorizeDeveloper } from '@/lib/auth/session';
 import { getLayer1Db } from '@/lib/db/layer1';
 import { ensureSeeded } from '@/lib/db/seed';
 import { logAndAnalyzeAccess } from '@/lib/middleware/breachEngine';
 
 const ALLOWED_EXPORT_COLUMNS = new Set([
   'user_id',
-  'sha_user_key',
   'name',
   'email',
   'phone',
@@ -17,6 +17,14 @@ const ALLOWED_EXPORT_COLUMNS = new Set([
 ]);
 
 export async function POST(request: NextRequest) {
+  const authorization = authorizeDeveloper(request);
+  if (!authorization.authorized) {
+    return NextResponse.json(
+      { error: authorization.error },
+      { status: authorization.status }
+    );
+  }
+
   try {
     ensureSeeded();
 
@@ -30,6 +38,25 @@ export async function POST(request: NextRequest) {
       typeof body.actor === 'string' && body.actor.trim()
         ? body.actor.trim()
         : 'MARKETING_ANALYST';
+    const db = getLayer1Db();
+    const existingLock = db
+      .prepare(
+        'SELECT incident_id, locked_at FROM locked_export_actors WHERE actor = ?'
+      )
+      .get(actor) as { incident_id: string; locked_at: string } | undefined;
+    if (existingLock) {
+      return NextResponse.json(
+        {
+          status: 'LOCKED',
+          allowed: false,
+          actor,
+          incidentId: existingLock.incident_id,
+          lockedAt: existingLock.locked_at,
+          message: 'This actor is blocked and the download tool is locked after a flagged export.',
+        },
+        { status: 423 }
+      );
+    }
 
     const rawFields = Array.isArray(body.fields)
       ? body.fields.filter((f): f is string => typeof f === 'string')
@@ -54,7 +81,6 @@ export async function POST(request: NextRequest) {
     const selectColumns = Array.from(new Set(['user_id', ...fieldsAccessed]));
     const sql = `SELECT ${selectColumns.join(', ')} FROM users ORDER BY user_id ASC LIMIT ?`;
 
-    const db = getLayer1Db();
     const rawRows = db.prepare(sql).all(parsedLimit) as Array<
       Record<string, unknown> & { user_id: string }
     >;

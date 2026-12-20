@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { authorizeUser } from '@/lib/auth/session';
 import { getLayer2Db, getUserProfileDoc } from '@/lib/db/layer2';
 import { ensureSeeded } from '@/lib/db/seed';
 import { checkConsent } from '@/lib/middleware/consentGate';
@@ -44,6 +45,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const authorization = authorizeUser(request, userId);
+    if (!authorization.authorized) {
+      return NextResponse.json(
+        { error: authorization.error },
+        { status: authorization.status }
+      );
+    }
+
     const gate = checkConsent(
       userId,
       'location',
@@ -80,7 +89,10 @@ export async function POST(request: NextRequest) {
       : [];
 
     logAccess({
-      actor: 'SYSTEM_ADMIN',
+      actor:
+        authorization.session.role === 'developer'
+          ? 'SYSTEM_ADMIN'
+          : `CUSTOMER_${authorization.session.userId}`,
       endpoint: '/api/app/recommendations',
       userIds: [userId],
       fieldsAccessed: ['location_history', 'preferences'],

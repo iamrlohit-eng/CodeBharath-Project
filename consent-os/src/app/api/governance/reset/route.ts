@@ -1,8 +1,17 @@
 import { NextResponse } from 'next/server';
+import { authorizeDeveloper } from '@/lib/auth/session';
 import { resetAndSeedDatabase } from '@/lib/db/seed';
 import { verifyConsentChain } from '@/lib/crypto/hashChain';
 
-export async function POST() {
+export async function POST(request: Request) {
+  const authorization = authorizeDeveloper(request);
+  if (!authorization.authorized) {
+    return NextResponse.json(
+      { error: authorization.error },
+      { status: authorization.status }
+    );
+  }
+
   try {
     const summary = resetAndSeedDatabase();
     const chainStatus = verifyConsentChain();
